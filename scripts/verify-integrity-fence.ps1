@@ -92,6 +92,12 @@ public static class DshLowRunner
         uint flags, IntPtr environment, string currentDirectory,
         ref STARTUPINFO startup, out PROCESS_INFORMATION process);
 
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool CreateProcessWithTokenW(
+        IntPtr token, uint logonFlags, string application, string commandLine,
+        uint flags, IntPtr environment, string currentDirectory,
+        ref STARTUPINFO startup, out PROCESS_INFORMATION process);
+
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern uint WaitForSingleObject(IntPtr handle, uint milliseconds);
 
@@ -139,11 +145,22 @@ public static class DshLowRunner
             STARTUPINFO startup = new STARTUPINFO();
             startup.cb = Marshal.SizeOf(typeof(STARTUPINFO));
             PROCESS_INFORMATION child;
+            string application = Environment.GetEnvironmentVariable("ComSpec");
             if (!CreateProcessAsUserW(
-                lowToken, null, commandLine,
+                lowToken, application, commandLine,
                 IntPtr.Zero, IntPtr.Zero, false, 0, IntPtr.Zero, null,
                 ref startup, out child))
-                throw new Exception("CreateProcessAsUserW:" + Marshal.GetLastWin32Error() + " line=" + commandLine);
+            {
+                int first = Marshal.GetLastWin32Error();
+                if (!CreateProcessWithTokenW(
+                    lowToken, 0, application, commandLine,
+                    0, IntPtr.Zero, null,
+                    ref startup, out child))
+                    throw new Exception(
+                        "CreateProcessAsUserW:" + first
+                        + " CreateProcessWithTokenW:" + Marshal.GetLastWin32Error()
+                        + " app=" + application + " line=" + commandLine);
+            }
 
             try
             {
