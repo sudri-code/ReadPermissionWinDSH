@@ -32,13 +32,12 @@ window.__ModuleLoader__.load({
       '~/AppData/Local/Microsoft/Credentials',
       '~/AppData/Roaming/Microsoft/Vault',
       '~/AppData/Local/Microsoft/Vault',
-      '~/AppData/Roaming/Microsoft/Protect',
     ]
 
     const dict = {
       en: {
         nav: 'Read confinement',
-        intro: 'Reads outside the workspace ask first. Protected roots are refused before any prompt. File tools only: Windows does not confine what a shell command reads.',
+        intro: 'Reads outside the workspace ask first. Protected roots are refused before any prompt, for file tools and for the confined shell.',
         readable: 'Readable roots',
         protected: 'Protected roots',
         emptyReadable: 'Readable roots are not customised: the workspace, temp areas and the install directory are readable.',
@@ -48,7 +47,7 @@ window.__ModuleLoader__.load({
         reset: 'Reset to defaults',
         placeholder: 'C:\\Users\\you\\Documents or \\\\server\\share',
         note: 'Changes apply immediately. A protected root wins over a readable one.',
-        shellNote: 'The shell is a separate question: the shipped Windows ACL sandbox restricts writes only, so shell reads stay outside this barrier unless shellReadMode is block in the plugin configuration.',
+        shellNote: 'The default deny-list posture labels protected roots Medium+NO_READ_UP so the Low-integrity shell child cannot read them. If a root cannot be labelled, shell tools are refused; shellReadMode: block refuses the shell outright, off disables the fence.',
         saved: 'Saved',
         failed: 'Not saved',
         invalid: 'Enter an absolute Windows path (C:\\..., \\\\server\\share\\...) or one starting with ~\\',
@@ -56,7 +55,7 @@ window.__ModuleLoader__.load({
       },
       ru: {
         nav: 'Ограничение чтения',
-        intro: 'Чтение вне рабочей области спрашивает разрешение. Защищённые каталоги запрещены без вопросов. Только файловые инструменты: Windows не ограничивает то, что читает команда shell.',
+        intro: 'Чтение вне рабочей области спрашивает разрешение. Защищённые каталоги запрещены без вопросов — и для файловых инструментов, и для ограниченного shell.',
         readable: 'Разрешённые каталоги',
         protected: 'Защищённые каталоги',
         emptyReadable: 'Список не настроен: читаются рабочая область, временные каталоги и каталог установки.',
@@ -66,7 +65,7 @@ window.__ModuleLoader__.load({
         reset: 'Сбросить к умолчанию',
         placeholder: 'C:\\Users\\you\\Documents или \\\\server\\share',
         note: 'Изменения применяются сразу. Защищённый каталог важнее разрешённого.',
-        shellNote: 'Shell — отдельный вопрос: поставляемый в Windows ACL-sandbox ограничивает только запись, поэтому чтение из shell остаётся вне этого барьера, если в конфигурации плагина не задано shellReadMode: block.',
+        shellNote: 'Режим deny-list по умолчанию помечает защищённые каталоги как Medium+NO_READ_UP, поэтому Low-integrity процесс shell не может их прочитать. Если каталог не удаётся пометить, shell-инструменты запрещаются; shellReadMode: block запрещает shell целиком, off отключает барьер.',
         saved: 'Сохранено',
         failed: 'Не сохранено',
         invalid: 'Введите абсолютный путь Windows (C:\\..., \\\\server\\share\\...) или путь, начинающийся с ~\\',
@@ -74,7 +73,7 @@ window.__ModuleLoader__.load({
       },
       zh: {
         nav: '读取限制',
-        intro: '工作区之外的读取需要先确认。受保护的目录会在询问之前直接拒绝。仅限文件工具：Windows 不会限制 shell 命令读取的内容。',
+        intro: '工作区之外的读取需要先确认。受保护的目录会在询问之前直接拒绝，文件工具和受限 shell 都如此。',
         readable: '可读目录',
         protected: '受保护目录',
         emptyReadable: '未自定义：可读取工作区、临时目录和安装目录。',
@@ -84,7 +83,7 @@ window.__ModuleLoader__.load({
         reset: '恢复默认',
         placeholder: 'C:\\Users\\you\\Documents 或 \\\\server\\share',
         note: '修改立即生效。受保护的目录优先于可读目录。',
-        shellNote: 'shell 是另一个问题：随附的 Windows ACL 沙箱只限制写入，因此除非在插件配置中设置 shellReadMode: block，shell 读取不在本屏障内。',
+        shellNote: '默认的 deny-list 模式会为受保护目录添加 Medium+NO_READ_UP 标签，使 Low 完整性 shell 子进程无法读取它们。若某个目录无法标记，shell 工具会被拒绝；shellReadMode: block 直接拒绝 shell，off 关闭屏障。',
         saved: '已保存',
         failed: '未保存',
         invalid: '请输入绝对 Windows 路径（C:\\...、\\\\server\\share\\...）或以 ~\\ 开头的路径',

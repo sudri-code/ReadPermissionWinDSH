@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "仅在工作区内读取（Windows）",
-    "description": "在 Windows 上将模型的文件读取限制在工作区内：工作区外的路径需要批准，机密目录始终被拒绝，严格 shell 策略会拒绝 Windows 无法限制读取的 shell 工具。",
+    "description": "在 Windows 上将模型的文件读取限制在工作区内：工作区外的路径需要批准，机密目录始终被拒绝，Low 完整性 shell 子进程也会因完整性标签而无法读取它们。",
     "detail": "docs/DETAIL.md"
   }
 }

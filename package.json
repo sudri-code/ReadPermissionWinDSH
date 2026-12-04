@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Confine model file reads to the workspace on Windows: outside paths ask first, secret roots are always denied, and a strict shell posture closes the process-read gap.",
+  "description": "Confine model file reads to the workspace on Windows: outside paths ask first, secret roots are always denied, and a Medium+NO_READ_UP integrity label denies them to the Low-integrity shell child.",
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
@@ -20,7 +20,8 @@
     "docs",
     "icon.svg",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "scripts/integrity-fence.ps1"
   ],
   "scripts": {
     "test": "node --test test/*.test.js"

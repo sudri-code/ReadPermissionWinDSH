@@ -6,12 +6,12 @@
  * a prompt. The effective mode comes from `ctx.sandboxPolicy`, never from tool
  * arguments, and a `danger-full-access` session is left untouched.
  *
- * The process layer is intentionally not decorated. The shipped Windows ACL
- * sandbox is a `WRITE_RESTRICTED` token, whose second access check covers
- * writes only; appending something to its argv cannot confine reads. This
- * bundle therefore offers two honest postures instead of a fake fence:
- * `shellReadMode: off` journals and surfaces the gap, and
- * `shellReadMode: block` refuses shell tools in fenced modes.
+ * The process layer is not decorated: the shipped Windows ACL sandbox is a
+ * `WRITE_RESTRICTED` token, whose second access check covers writes only. The
+ * default `shellReadMode: deny-list` instead labels the protected roots Medium
+ * with NO_READ_UP, so the Low-integrity child is denied reads while the Medium
+ * harness and the user keep reading. `block` refuses shell tools in fenced
+ * modes; `off` journals and surfaces the gap.
  *
  * @module @local/dsh-read-confinement-win32
  */
@@ -27,6 +27,7 @@ import { createJournal } from './lib/journal.js'
 import { createGate } from './lib/gate.js'
 import { renderCheck, renderStatus } from './lib/status.js'
 import { changeRoot, normalizeRootInput, renderRoots } from './lib/roots.js'
+import { createLabelFence } from './lib/labels.js'
 import z from './vendor/schemastery.mjs'
 
 /**
@@ -41,7 +42,7 @@ export const Config = z.object({
   denyRoots: z.array(z.string()).volatile().default([]),
   allowTempRoots: z.boolean().default(true),
   strictUnknownTools: z.boolean().default(false),
-  shellReadMode: z.string().default('off'),
+  shellReadMode: z.string().default('deny-list'),
   sessionGrant: z.boolean().default(true),
   diagnostics: z.boolean().default(false),
 })
@@ -78,6 +79,8 @@ export function apply(ctx, rawConfig) {
  * @param {NodeJS.ProcessEnv} [options.env] - environment.
  * @param {string | undefined} [options.resourcesPath] - Electron resources directory.
  * @param {string | undefined} [options.journalDirectory] - journal root override.
+ * @param {object} [options.labelFence] - injectable shell label fence (tests).
+ * @param {number} [options.labelTimeoutMs] - helper timeout.
  * @returns {void}
  */
 export function activate(ctx, rawConfig, options = {}) {
@@ -110,6 +113,12 @@ export function activate(ctx, rawConfig, options = {}) {
     directory: options.journalDirectory ?? journalDirectory(ctx, env),
     onDegraded: (reason) => writeStderr(`[read-confinement] ${reason}`),
   })
+  const labelFence = options.labelFence ?? createLabelFence({
+    paths,
+    roots: () => config.denyRoots,
+    record: (entry) => journal.record(entry),
+    timeoutMs: options.labelTimeoutMs,
+  })
 
   const warnings = [...config.warnings, ...collectConfigWarnings(config, paths, home, env)]
   const provider = safeGet(ctx, 'sandbox')
@@ -125,13 +134,16 @@ export function activate(ctx, rawConfig, options = {}) {
     journalDegraded: journal.degraded,
     gateInstalled: false,
     provider: provider?.constructor?.name,
+    labelFence,
     platform,
   }
 
   journal.record({
     ev: 'activate',
     lv: 'info',
-    act: config.shellReadMode === 'block' ? 'gate+shell-block' : 'gate-only',
+    act: config.shellReadMode === 'block'
+      ? 'gate+shell-block'
+      : config.shellReadMode === 'deny-list' ? 'gate+shell-labels' : 'gate-only',
     why: 'win32',
     extra: {
       mode: config.fenceModes.join(','),
@@ -148,11 +160,13 @@ export function activate(ctx, rawConfig, options = {}) {
   for (const warning of warnings) journal.record({ ev: 'config-warning', lv: 'warn', why: warning })
   journal.record({
     ev: 'shell',
-    lv: config.shellReadMode === 'block' ? 'info' : 'warn',
+    lv: config.shellReadMode === 'off' ? 'warn' : 'info',
     act: config.shellReadMode,
     why: config.shellReadMode === 'block'
       ? 'shell-tools-refused-in-fenced-modes'
-      : 'windows-process-reads-unconfined',
+      : config.shellReadMode === 'deny-list'
+        ? 'medium-no-read-up-labels-on-protected-roots'
+        : 'windows-process-reads-unconfined',
   })
 
   /**
@@ -196,6 +210,7 @@ export function activate(ctx, rawConfig, options = {}) {
     grants: createGrantStore(),
     home: state.home,
     refresh: refreshRoots,
+    shellFence: labelFence,
     onUnknownTool: (toolName) => {
       if (seenUnknownTools.has(toolName)) return
       seenUnknownTools.add(toolName)
@@ -436,7 +451,7 @@ function registerCommand(ctx, state, journal) {
     sub.commands.register({
       name: 'read-confinement',
       description: 'Show read-confinement status, journal tail, a path verdict, or manage readable and protected roots',
-      input: { hint: '[status|doctor|log [n]|check <path>|list|allow <path>|deny <path>|remove <path>]', attachments: false },
+      input: { hint: '[status|doctor|labels [clear]|log [n]|check <path>|list|allow <path>|deny <path>|remove <path>]', attachments: false },
       handler: (invocation) => runCommand({ ctx, state, journal, invocation }),
     })
   })
@@ -474,12 +489,14 @@ async function runCommand(input) {
         return editRoot(input, word, rest.join(' '))
       case 'doctor':
         return { kind: 'success', text: renderDoctor(input.state) }
+      case 'labels':
+        return runLabels(input.state, rest)
       case 'log':
         return { kind: 'success', text: journalTail(input.state.journalFile, Number(rest[0] ?? 20)) }
       case 'check':
         return { kind: 'success', text: renderCheck(checkInput(input.ctx, input.state, rest.join(' '))) }
       default:
-        return { kind: 'error', text: 'usage: /read-confinement [status|doctor|log [n]|check <path>|list|allow <path>|deny <path>|remove <path>]' }
+        return { kind: 'error', text: 'usage: /read-confinement [status|doctor|labels [clear]|log [n]|check <path>|list|allow <path>|deny <path>|remove <path>]' }
     }
   } catch (error) {
     return { kind: 'error', text: `read-confinement: ${describe(error)}` }
@@ -494,17 +511,55 @@ async function runCommand(input) {
  * @returns {string} the diagnostic block.
  */
 function renderDoctor(state) {
+  const fence = state.labelFence?.status?.()
+  const shell = state.config.shellReadMode === 'off'
+    ? 'off — protected roots are readable from a shell command'
+    : state.config.shellReadMode === 'block'
+      ? 'block — shell tools are refused in fenced modes'
+      : `deny-list — ${fence === undefined ? 'no fence' : `${fence.phase}, ${fence.applied}/${fence.total} roots labelled`}`
+  const failures = fence?.failures ?? []
   return [
     renderStatus(state, currentVersion()),
     '',
     'diagnosis:',
     `  gate listeners: ${state.gateInstalled ? 'installed' : 'MISSING'}`,
     `  process sandbox provider: ${state.provider ?? 'none'}`,
-    '  process reads: ' + 'NOT confined by this plugin or by the shipped windows-acl backend (write-restricted token)',
-    `  shell posture: ${state.config.shellReadMode}${state.config.shellReadMode === 'off' ? ' — protected roots are readable from a shell command' : ' — shell tools are refused in fenced modes'}`,
+    `  shell posture: ${shell}`,
+    `  protected roots still labelable: ${fence === undefined ? 'n/a' : `${Math.max(0, fence.total - fence.applied)}`}`,
+    ...failures.map((entry) => `  label failure: ${entry.path} (${entry.reason})`),
     `  journal writable: ${state.journalDegraded ? 'no' : 'yes'}`,
     `  temp roots: ${state.tempRoots.map((root) => state.paths.display(root)).join(', ') || '(none)'}`,
   ].join('\n')
+}
+
+/**
+ * Report or clear the shell labels. Applying is automatic before the first
+ * shell command; clearing is an explicit opt-out and is also what a user runs
+ * before uninstalling this bundle.
+ *
+ * @param {object} state - live runtime state.
+ * @param {string[]} rest - command words after `labels`.
+ * @returns {Promise<{ kind: 'success' | 'error', text: string }>} the command result.
+ */
+async function runLabels(state, rest) {
+  const fence = state.labelFence
+  if (fence === undefined) return { kind: 'error', text: 'read-confinement: no label fence in this runtime' }
+  if (rest[0] === 'clear') {
+    const outcome = await fence.clear()
+    return outcome.ok
+      ? { kind: 'success', text: `read-confinement: cleared the shell label on ${outcome.n ?? 0} protected root${outcome.n === 1 ? '' : 's'}` }
+      : { kind: 'error', text: `read-confinement: ${outcome.detail ?? 'the labels were not cleared'}` }
+  }
+  const status = fence.status()
+  return {
+    kind: 'success',
+    text: [
+      `shell labels: ${status.phase} — ${status.applied}/${status.total} protected roots labelled`,
+      ...status.failures.map((entry) => `  FAILED ${entry.path}: ${entry.reason}`),
+      'apply: automatic before the first shell command',
+      'clear: /read-confinement labels clear',
+    ].join('\n'),
+  }
 }
 
 /**
