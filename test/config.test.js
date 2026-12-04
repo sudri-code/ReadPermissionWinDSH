@@ -21,16 +21,18 @@ test('defaults fence the two confined modes, ask outside roots, and state the sh
   assert.deepEqual(errors, [])
   assert.deepEqual(value.fenceModes, ['read-only', 'workspace-write'])
   assert.equal(value.outsideAction, 'ask')
-  assert.equal(value.shellReadMode, 'off')
+  assert.equal(value.shellReadMode, 'deny-list')
   assert.equal(value.sessionGrant, true)
   assert.deepEqual(value.denyRoots, DEFAULT_DENY_ROOTS.map((root) => WIN.join(HOME, root.slice(2))))
-  assert.equal(value.warnings.some((warning) => warning.includes('shellReadMode is off')), true)
+  assert.equal(value.warnings.some((warning) => warning.includes('shellReadMode is off')), false)
 })
 
 test('the default protected roots cover Windows credential stores', () => {
   const { config: value } = config(undefined)
   assert.ok(value.denyRoots.some((root) => root.endsWith('\\AppData\\Roaming\\Microsoft\\Credentials')))
   assert.ok(value.denyRoots.some((root) => root.endsWith('\\AppData\\Local\\Microsoft\\Vault')))
+  assert.equal(value.denyRoots.some((root) => root.endsWith('\\Microsoft\\Protect')), false, 'DPAPI Protect is not labelable on every host')
+  assert.equal(value.shellReadMode, 'deny-list')
   assert.ok(value.denyRoots.includes(`${HOME}\\.ssh`))
   assert.ok(value.denyRoots.includes(`${HOME}\\.dsh`))
 })
@@ -61,16 +63,17 @@ test('an unknown mode, action or shell posture is a validation error', () => {
   assert.equal(errors.length, 3)
 })
 
-test('the macOS shell vocabulary is rejected with the reason, not downgraded', () => {
-  for (const mode of ['deny-list', 'allow-list']) {
+test('the Windows shell vocabulary includes deny-list; the macOS-only allow-list is rejected', () => {
+  for (const mode of ['deny-list', 'block']) {
     const { config: value, errors } = config({ shellReadMode: mode })
-    assert.match(errors.join(' '), /macOS-only/)
-    assert.equal(value.shellReadMode, 'off')
+    assert.deepEqual(errors, [])
+    assert.equal(value.shellReadMode, mode)
   }
-  const blocked = config({ shellReadMode: 'block' })
-  assert.deepEqual(blocked.errors, [])
-  assert.equal(blocked.config.shellReadMode, 'block')
-  assert.equal(blocked.config.warnings.some((warning) => warning.includes('shellReadMode is off')), false)
+  const allow = config({ shellReadMode: 'allow-list' })
+  assert.match(allow.errors.join(' '), /macOS-only/)
+  assert.equal(allow.config.shellReadMode, 'deny-list')
+  const off = config({ shellReadMode: 'off' })
+  assert.equal(off.config.warnings.some((warning) => warning.includes('shellReadMode is off')), true)
 })
 
 test('a volume root as a readable root is refused instead of disabling the boundary', () => {

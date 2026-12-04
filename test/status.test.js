@@ -41,7 +41,7 @@ test('the status never claims a process-read fence', () => {
   assert.match(text, /tool reads: gated/)
   assert.match(text, /process reads: NOT confined/)
   assert.match(text, /shell: off/)
-  assert.match(text, /shellReadMode: block/)
+  assert.match(text, /shellReadMode: deny-list or block/)
 })
 
 test('the block posture is stated as closing the bypass', () => {
@@ -80,4 +80,25 @@ test('check explains a workspace path as ALLOW', () => {
 
 test('check needs a path', () => {
   assert.match(renderCheck({ state: state(), target: '  ', cwd: 'C:\\', mode: 'workspace-write', workspaceRoot: 'C:\\work' }), /usage/)
+})
+
+test('deny-list reports pending, ready and degraded label states honestly', () => {
+  const pending = renderStatus(state({ config: { shellReadMode: 'deny-list' } }), '0.1.0')
+  assert.match(pending, /— ACTIVE \(labels pending\)/)
+  assert.match(pending, /shell: deny-list/)
+  assert.match(pending, /before the first shell command/)
+
+  const ready = renderStatus(state({
+    config: { shellReadMode: 'deny-list' },
+    labelFence: { status: () => ({ phase: 'ready', applied: 3, total: 3, failures: [] }) },
+  }), '0.1.0')
+  assert.match(ready, /— ACTIVE$/m)
+  assert.match(ready, /Medium\+NO_READ_UP on 3 protected roots/)
+
+  const degraded = renderStatus(state({
+    config: { shellReadMode: 'deny-list' },
+    labelFence: { status: () => ({ phase: 'degraded', applied: 1, total: 2, failures: [], lastError: 'set:5' }) },
+  }), '0.1.0')
+  assert.match(degraded, /— DEGRADED/)
+  assert.match(degraded, /set:5/)
 })

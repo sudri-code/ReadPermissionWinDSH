@@ -39,9 +39,10 @@ test('the page accepts native Windows roots only', () => {
   assert.match(client, /C:\\\\Users/)
 })
 
-test('the page states the Windows shell gap', () => {
+test('the page explains the Windows shell fence and its fail-closed answer', () => {
   assert.match(client, /shellNote/)
-  assert.match(client, /shellReadMode is block|shellReadMode: block/)
+  assert.match(client, /Medium\+NO_READ_UP/)
+  assert.match(client, /shell tools are refused|shellReadMode: block/)
 })
 
 test('the client manifest declares the web platform and a settings dependency', () => {

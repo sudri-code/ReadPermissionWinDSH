@@ -81,8 +81,8 @@ test('activation installs the gate listeners and leaves the provider untouched',
   assert.equal(provider.confine, original, 'the Windows build must not decorate a write-restricted provider')
   const journal = fs.readFileSync(path.join(directory, 'read-confinement', 'events.ndjson'), 'utf8')
   assert.match(journal, /"ev":"activate"/)
-  assert.match(journal, /"act":"gate-only"/)
-  assert.match(journal, /"ev":"shell".*"act":"off".*windows-process-reads-unconfined/)
+  assert.match(journal, /"act":"gate\+shell-labels"/)
+  assert.match(journal, /"ev":"shell".*"act":"deny-list".*medium-no-read-up-labels/)
   assert.match(journal, /"act":"gate-installed"/)
   fs.rmSync(directory, { recursive: true, force: true })
 })
@@ -101,7 +101,7 @@ test('an invalid configuration refuses activation instead of half-working', () =
   const directory = journalRoot()
   const { ctx } = fakeContext()
   assert.throws(() => activate(ctx, { fenceModes: ['root'] }, options(directory)), /invalid configuration/)
-  assert.throws(() => activate(ctx, { shellReadMode: 'deny-list' }, options(directory)), /macOS-only/)
+  assert.throws(() => activate(ctx, { shellReadMode: 'allow-list' }, options(directory)), /macOS-only/)
   assert.throws(() => activate(ctx, { readRoots: ['C:\\'] }, options(directory)), /volume root/)
   fs.rmSync(directory, { recursive: true, force: true })
 })
@@ -153,12 +153,16 @@ test('the slash command reports status, roots and the honest shell gap', async (
 
   const status = await commands[0].handler({ rawInput: 'status', agent: {} })
   assert.equal(status.kind, 'success')
-  assert.match(status.text, /read-confinement-win32 .* — ACTIVE \(file tools only\)/)
+  assert.match(status.text, /read-confinement-win32 .* — ACTIVE \(labels pending\)/)
   assert.match(status.text, /process reads: NOT confined/)
 
   const doctor = await commands[0].handler({ rawInput: 'doctor', agent: {} })
   assert.match(doctor.text, /diagnosis:/)
-  assert.match(doctor.text, /shell posture: off/)
+  assert.match(doctor.text, /shell posture: deny-list/)
+
+  const labels = await commands[0].handler({ rawInput: 'labels', agent: {} })
+  assert.equal(labels.kind, 'success')
+  assert.match(labels.text, /shell labels: pending/)
 
   const list = await commands[0].handler({ rawInput: 'list', agent: {} })
   assert.match(list.text, /protected roots:/)
@@ -222,5 +226,56 @@ test('the command persists a root edit through the settings service', async () =
   assert.equal(updates.length, 2)
   assert.equal(updates[1].next.denyRoots.includes('C:\\secret'), false)
 
+  fs.rmSync(directory, { recursive: true, force: true })
+})
+
+test('deny-list labels before a shell call through an injected fence', async () => {
+  const directory = journalRoot()
+  const ensured = []
+  const fence = {
+    ensure: async (workspace) => { ensured.push(workspace); return { ok: true } },
+    clear: async () => ({ ok: true, n: 0 }),
+    status: () => ({ phase: 'ready', applied: 1, total: 1, failures: [] }),
+  }
+  const { ctx, listeners } = fakeContext()
+  activate(ctx, { shellReadMode: 'deny-list' }, { ...options(directory), labelFence: fence })
+  const decision = await listeners.get('tools/pre-execute')(exec('pwsh', { command: 'Get-ChildItem', description: 'x' }), allowDownstream)
+  assert.deepEqual(decision, { kind: 'allow' })
+  assert.deepEqual(ensured, ['C:\\work'])
+  fs.rmSync(directory, { recursive: true, force: true })
+})
+
+test('a label failure refuses the shell and is visible in doctor', async () => {
+  const directory = journalRoot()
+  const fence = {
+    ensure: async () => ({ ok: false, detail: 'protected root ~/.ssh could not be labelled' }),
+    clear: async () => ({ ok: true, n: 0 }),
+    status: () => ({ phase: 'degraded', applied: 0, total: 1, failures: [{ path: '~/.ssh', reason: 'set:5' }], lastError: 'set:5' }),
+  }
+  const { ctx, listeners, commands } = fakeContext({ withCommands: true })
+  activate(ctx, { shellReadMode: 'deny-list' }, { ...options(directory), labelFence: fence })
+  const decision = await listeners.get('tools/pre-execute')(exec('pwsh', { command: 'Get-ChildItem', description: 'x' }), allowDownstream)
+  assert.equal(decision.kind, 'deny')
+  assert.equal(decision.info.code, 'RC_SHELL_UNCONFINED')
+  const doctor = await commands[0].handler({ rawInput: 'doctor', agent: {} })
+  assert.match(doctor.text, /DEGRADED/)
+  assert.match(doctor.text, /label failure: ~\/\.ssh/)
+  fs.rmSync(directory, { recursive: true, force: true })
+})
+
+test('labels clear runs through the injected fence', async () => {
+  const directory = journalRoot()
+  let cleared = 0
+  const fence = {
+    ensure: async () => ({ ok: true }),
+    clear: async () => { cleared += 1; return { ok: true, n: 2 } },
+    status: () => ({ phase: 'ready', applied: 2, total: 2, failures: [] }),
+  }
+  const { ctx, commands } = fakeContext({ withCommands: true })
+  activate(ctx, { shellReadMode: 'deny-list' }, { ...options(directory), labelFence: fence })
+  const result = await commands[0].handler({ rawInput: 'labels clear', agent: {} })
+  assert.equal(result.kind, 'success')
+  assert.match(result.text, /cleared the shell label on 2 protected roots/)
+  assert.equal(cleared, 1)
   fs.rmSync(directory, { recursive: true, force: true })
 })

@@ -54,6 +54,7 @@ function setup(options = {}) {
         grants.set(sessionId, granted)
       },
     },
+    shellFence: options.shellFence,
   })
   return { gate, records, calls, grants }
 }
@@ -355,4 +356,41 @@ test('the default posture leaves the shell alone and journals nothing per call',
   const decision = await gate.preExecute(exec('pwsh', { command: 'Get-ChildItem', description: 'x' }), allowDownstream)
   assert.deepEqual(decision, { kind: 'allow' })
   assert.equal(records.some((entry) => entry.ev === 'decision'), false)
+})
+
+test('deny-list labels the roots before a shell command runs', async () => {
+  const ensured = []
+  const fence = {
+    ensure: async (workspace) => {
+      ensured.push(workspace)
+      return { ok: true }
+    },
+  }
+  const { gate } = setup({ config: { shellReadMode: 'deny-list' }, shellFence: fence })
+  const decision = await gate.preExecute(exec('pwsh', { command: 'Get-ChildItem', description: 'x' }), allowDownstream)
+  assert.deepEqual(decision, { kind: 'allow' })
+  assert.deepEqual(ensured, [WS])
+})
+
+test('deny-list refuses the shell when a root cannot be labelled', async () => {
+  const fence = { ensure: async () => ({ ok: false, detail: 'protected root ~/.ssh could not be labelled' }) }
+  const { gate } = setup({ config: { shellReadMode: 'deny-list' }, shellFence: fence })
+  const decision = await gate.preExecute(exec('pwsh', { command: 'Get-ChildItem', description: 'x' }), allowDownstream)
+  assert.equal(decision.kind, 'deny')
+  assert.equal(decision.info.code, CODE.SHELL_UNCONFINED)
+  assert.match(decision.reason, /could not be labelled/)
+})
+
+test('deny-list without a fence fails closed', async () => {
+  const { gate } = setup({ config: { shellReadMode: 'deny-list' } })
+  const decision = await gate.preExecute(exec('pwsh', { command: 'Get-ChildItem', description: 'x' }), allowDownstream)
+  assert.equal(decision.kind, 'deny')
+  assert.equal(decision.info.code, CODE.SHELL_UNCONFINED)
+})
+
+test('deny-list leaves non-shell pathless tools alone', async () => {
+  const fence = { ensure: async () => { throw new Error('must not run') } }
+  const { gate } = setup({ config: { shellReadMode: 'deny-list' }, shellFence: fence })
+  const decision = await gate.preExecute(exec('web_fetch', { url: 'https://example.com' }), allowDownstream)
+  assert.deepEqual(decision, { kind: 'allow' })
 })

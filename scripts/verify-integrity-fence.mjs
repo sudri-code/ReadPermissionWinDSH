@@ -14,13 +14,10 @@
  *
  * Run it on Windows; the GitHub workflow does.
  */
-import { spawnSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { fileURLToPath } from 'node:url'
-
-const helper = fileURLToPath(new URL('./integrity-fence.ps1', import.meta.url))
+import { parseOutcome, runHelper } from '../lib/labels.js'
 
 const failures = []
 
@@ -40,29 +37,17 @@ function check(condition, message) {
 }
 
 /**
- * Run the label helper and return its parsed result.
+ * Run the production helper runner and return its parsed per-root result.
  *
- * @param {string} mode - apply, verify or clear.
+ * @param {string} mode - apply or clear.
  * @param {string} root - directory to label.
- * @returns {{ status: number | null, results: object[] }} helper outcome.
+ * @returns {Promise<{ status: number | null, results: object[], error?: string }>} helper outcome.
  */
-function label(mode, root) {
-  const run = spawnSync('pwsh', [
-    '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
-    '-File', helper, '-Roots', root, '-Mode', mode,
-  ], { encoding: 'utf8' })
-  const output = `${run.stdout ?? ''}\n${run.stderr ?? ''}`
-  process.stdout.write(output)
-  const line = output.split(/\r?\n/u).find((entry) => entry.startsWith('DSH_LABEL_RESULT='))
-  let results = []
-  if (line !== undefined) {
-    try {
-      results = JSON.parse(line.slice('DSH_LABEL_RESULT='.length))
-    } catch {
-      // The check below reports the malformed payload.
-    }
-  }
-  return { status: run.status, results: Array.isArray(results) ? results : [] }
+async function label(mode, root) {
+  const outcome = await runHelper(mode, [root], 120_000)
+  process.stdout.write(outcome.stdout ?? '')
+  process.stdout.write(outcome.stderr ?? '')
+  return { status: outcome.status, ...parseOutcome(outcome) }
 }
 
 /**
@@ -105,7 +90,7 @@ try {
   const normalBefore = readFileSync(file, 'utf8') === 'secret'
   check(normalBefore, 'the Medium caller reads an unlabelled file')
 
-  const apply = label('apply', root)
+  const apply = await label('apply', root)
   const applied = apply.results[0]
   check(apply.status === 0, `the label helper exits 0 (exit ${apply.status})`)
   check(applied?.ok === true, `the helper reports the root labelled (${JSON.stringify(applied)})`)
@@ -120,7 +105,7 @@ try {
   const inherited = await lowRead(newFile)
   check(inherited !== 0, `a file created after the label inherits it (exit ${inherited})`)
 
-  const clear = label('clear', root)
+  const clear = await label('clear', root)
   const cleared = clear.results[0]
   check(clear.status === 0, `the clear helper exits 0 (exit ${clear.status})`)
   check(cleared?.ok === true, `the helper reports the root cleared (${JSON.stringify(cleared)})`)
@@ -131,7 +116,7 @@ try {
   check(false, `unexpected failure: ${error instanceof Error ? error.message : String(error)}`)
 } finally {
   try {
-    label('clear', root)
+    await label('clear', root)
   } catch {
     // Best effort; the directory is disposable.
   }

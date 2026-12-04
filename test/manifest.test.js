@@ -41,7 +41,7 @@ test('the patch inserts one uniquely identified row without overriding a shipped
   assert.match(patch, /id:\s*read-confinement\b/)
   assert.match(patch, /name:\s*'@local\/dsh-read-confinement-win32'/)
   assert.equal(/- id: sandbox\b/.test(patch), false, 'the patch must not touch the shipped sandbox row')
-  assert.match(patch, /shellReadMode:\s*off/)
+  assert.match(patch, /shellReadMode:\s*deny-list/)
 })
 
 test('every locale carries the display metadata the plugin manager reads', () => {
