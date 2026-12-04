@@ -19,3 +19,11 @@ jobs:
         with:
           node-version: 24
       - run: npm test
+
+  label-fence:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prove the Low-integrity read fence
+        shell: pwsh
+        run: ./scripts/verify-integrity-fence.ps1
