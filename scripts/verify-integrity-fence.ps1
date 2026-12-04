@@ -10,6 +10,7 @@ new child file inherits the label, then clears the label and proves the Low
 child recovers. Run this on Windows; the GitHub workflow does.
 #>
 $ErrorActionPreference = 'Stop'
+trap { Write-Host "::error title=Label fence exception::$($_.Exception.Message)"; exit 1 }
 
 Add-Type -TypeDefinition @'
 using System;
@@ -234,7 +235,10 @@ Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue
 
 if ($failures.Count -gt 0) {
   Write-Host "FAILED ($($failures.Count))"
-  $failures | ForEach-Object { Write-Host " - $_" }
+  $failures | ForEach-Object {
+    Write-Host " - $_"
+    Write-Host "::error title=Label fence::$_"
+  }
   exit 1
 }
 Write-Host 'PASS: integrity-label read fence'
