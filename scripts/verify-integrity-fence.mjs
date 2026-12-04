@@ -76,14 +76,15 @@ async function lowRead(file) {
   const sandbox = new AclSandbox({ writableDirs: [], mode: 'read-only' })
   await sandbox.init()
   try {
-    const command = process.env.ComSpec ?? 'cmd.exe'
+    const command = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'findstr.exe')
     const child = sandbox.spawn({
       command,
-      args: ['/d', '/c', `findstr /C:secret "${file}"`],
+      args: ['/C:secret', file],
       stdio: 'pipe',
     })
     const result = await child.wait()
-    if (result.stderr.length > 0) process.stdout.write(result.stderr.toString('utf8'))
+    if (result.stdout.length > 0) process.stdout.write(`findstr stdout: ${result.stdout.toString('utf8')}`)
+    if (result.stderr.length > 0) process.stdout.write(`findstr stderr: ${result.stderr.toString('utf8')}`)
     return result.exitCode
   } finally {
     sandbox.dispose()
