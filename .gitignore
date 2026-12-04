@@ -1,0 +1,6 @@
+.DS_Store
+Thumbs.db
+node_modules/
+# Local DSH extracts used for research; not redistributed.
+evidence/
+.dev/

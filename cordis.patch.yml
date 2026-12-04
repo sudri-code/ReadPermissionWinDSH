@@ -1,0 +1,21 @@
+# Read confinement for Windows: the model's file tools may read the workspace
+# and ask before anything outside it. The row id is unique to this bundle, so
+# uninstalling it removes the gate; no base row is overridden.
+#
+# Windows cannot confine the reads of a subprocess: the shipped windows-acl
+# sandbox is a WRITE_RESTRICTED token, and the kernel does not intersect read
+# accesses for it. shellReadMode therefore has two honest values here:
+#   off   - the shell runs untouched; the gap is journaled and shown in status
+#   block - shell tools are refused in fenced modes, which closes the gap
+#           by removing the bypass rather than pretending to filter it
+# `deny-list` and `allow-list` are macOS-only and are rejected on Windows.
+- insert:
+    - id: read-confinement
+      name: '@local/dsh-read-confinement-win32'
+      config:
+        fenceModes: [read-only, workspace-write]
+        outsideAction: ask
+        shellReadMode: off
+        allowTempRoots: true
+        sessionGrant: true
+        diagnostics: false

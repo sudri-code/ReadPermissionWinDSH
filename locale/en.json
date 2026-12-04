@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Workspace-only reads (Windows)",
+    "description": "Confine the model's file reads to the workspace on Windows: outside paths need approval, secret roots are always denied, and a strict shell posture can refuse shell tools that Windows cannot read-confine.",
+    "detail": "docs/DETAIL.md"
+  }
+}
