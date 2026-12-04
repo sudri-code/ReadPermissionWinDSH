@@ -116,16 +116,16 @@ public static class DshLowRunner
                 GetCurrentProcess(),
                 TOKEN_QUERY | TOKEN_DUPLICATE | TOKEN_ASSIGN_PRIMARY | TOKEN_ADJUST_DEFAULT,
                 out processToken))
-                return -Marshal.GetLastWin32Error();
+                throw new Exception("OpenProcessToken:" + Marshal.GetLastWin32Error());
 
             if (!CreateRestrictedToken(
                 processToken, DISABLE_MAX_PRIVILEGE,
                 0, IntPtr.Zero, 0, IntPtr.Zero, 0, IntPtr.Zero,
                 out lowToken))
-                return -Marshal.GetLastWin32Error();
+                throw new Exception("CreateRestrictedToken:" + Marshal.GetLastWin32Error());
 
             if (!ConvertStringSidToSidW("S-1-16-4096", out lowSid))
-                return -Marshal.GetLastWin32Error();
+                throw new Exception("ConvertStringSidToSidW:" + Marshal.GetLastWin32Error());
 
             TOKEN_MANDATORY_LABEL mandatory = new TOKEN_MANDATORY_LABEL();
             mandatory.Label.Sid = lowSid;
@@ -134,7 +134,7 @@ public static class DshLowRunner
             label = Marshal.AllocHGlobal(size);
             Marshal.StructureToPtr(mandatory, label, false);
             if (!SetTokenInformation(lowToken, TokenIntegrityLevel, label, (uint)size))
-                return -Marshal.GetLastWin32Error();
+                throw new Exception("SetTokenInformation:" + Marshal.GetLastWin32Error());
 
             STARTUPINFO startup = new STARTUPINFO();
             startup.cb = Marshal.SizeOf(typeof(STARTUPINFO));
@@ -143,7 +143,7 @@ public static class DshLowRunner
                 lowToken, null, commandLine,
                 IntPtr.Zero, IntPtr.Zero, false, 0, IntPtr.Zero, null,
                 ref startup, out child))
-                return -Marshal.GetLastWin32Error();
+                throw new Exception("CreateProcessAsUserW:" + Marshal.GetLastWin32Error() + " line=" + commandLine);
 
             try
             {
@@ -169,7 +169,7 @@ public static class DshLowRunner
 '@
 
 function Invoke-LowFind([string]$File) {
-  $command = "cmd.exe /c findstr /C:secret `"$File`" > NUL"
+  $command = "`"$env:ComSpec`" /c findstr /C:secret `"$File`" > NUL"
   return [DshLowRunner]::Run($command)
 }
 
